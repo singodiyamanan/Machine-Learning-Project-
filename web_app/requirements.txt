@@ -1,3 +1,4 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 streamlit==1.58.0
 pandas
 numpy
@@ -6,5 +7,7 @@ joblib
 Pillow
 reportlab
 opencv-python-headless
+torch==2.6.0+cpu
+torchvision==0.21.0+cpu
 ultralytics==8.3.117
 huggingface_hub
