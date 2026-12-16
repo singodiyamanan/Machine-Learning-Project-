@@ -6,3 +6,5 @@ joblib
 Pillow
 reportlab
 opencv-python-headless
+ultralytics==8.3.117
+huggingface_hub
