@@ -8,6 +8,7 @@ import joblib
 import pandas as pd
 import streamlit as st
 from PIL import Image as PILImage
+from damage_detector import scan_damage
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -296,6 +297,58 @@ m2.metric("Videos", total_videos)
 m3.metric("Areas covered", f"{covered_categories}/{len(inspection_categories)}")
 st.progress(coverage / 100)
 st.caption(f"Media coverage: {coverage:.0f}% · This measures how many inspection areas contain media, not the car's condition or safety.")
+
+
+# =========================================================
+# AI-ASSISTED VISIBLE DAMAGE DETECTION
+# Runs only when the user explicitly clicks the scan button.
+# =========================================================
+st.markdown("### AI damage detection")
+st.caption(
+    "Scans uploaded photos for visible dents, scratches, cracks, shattered glass, "
+    "broken lamps and flat tyres. Results are assistive only and must be checked by a person."
+)
+damage_photo_entries = [
+    (category, photo)
+    for category, media in all_uploads.items()
+    for photo in media["photos"]
+]
+if not damage_photo_entries:
+    st.info("Upload at least one car photo to run the AI damage scan.")
+else:
+    st.caption(f"{len(damage_photo_entries)} photo(s) available · Up to 8 photos are scanned per run.")
+    if st.button("✦ RUN AI DAMAGE SCAN", key="vybe_run_damage_scan"):
+        scan_results = []
+        try:
+            with st.spinner("Loading the damage model and analysing photos..."):
+                for category, photo in damage_photo_entries[:8]:
+                    annotated_image, detections = scan_damage(photo.getvalue())
+                    scan_results.append({
+                        "category": category,
+                        "filename": photo.name,
+                        "annotated": annotated_image,
+                        "detections": detections,
+                    })
+            st.session_state["vybe_damage_scan_results"] = scan_results
+            st.success(f"Scan complete · {len(scan_results)} photo(s) analysed.")
+        except Exception as exc:
+            st.error(f"AI damage scan could not run: {exc}")
+            st.caption("Your existing price prediction, uploads and PDF report remain separate from this optional scan.")
+
+damage_scan_results = st.session_state.get("vybe_damage_scan_results", [])
+if damage_scan_results:
+    total_detections = sum(len(item["detections"]) for item in damage_scan_results)
+    st.metric("Visible damage detections", total_detections)
+    for item_index, item in enumerate(damage_scan_results):
+        with st.expander(f"{item['category']} · {item['filename']}", expanded=(item_index == 0)):
+            st.image(item["annotated"], caption="AI-marked image · review detections manually", use_container_width=True)
+            if item["detections"]:
+                for finding in item["detections"]:
+                    st.write(f"**{finding['label']}** · {finding['confidence']:.0%} confidence")
+            else:
+                st.write("No damage detected above the selected confidence threshold. This does not prove the vehicle is damage-free.")
+    if len(damage_photo_entries) > 8:
+        st.caption("Only the first 8 uploaded photos were scanned in this run. Upload fewer photos or run a later scan for the remaining images.")
 
 
 # =========================================================
@@ -670,6 +723,27 @@ def build_pdf_report():
         ("FONTSIZE", (0,0), (-1,-1), 8), ("PADDING", (0,0), (-1,-1), 5),
     ]))
     story.append(cond_table)
+
+    damage_results_for_pdf = st.session_state.get("vybe_damage_scan_results", [])
+    if damage_results_for_pdf:
+        story.append(Paragraph("AI-assisted visible damage scan", styles["VybeHead"]))
+        story.append(Paragraph(
+            "Automated visual suggestions only; all findings require human verification. "
+            "No detection is not proof that the vehicle is damage-free.",
+            styles["VybeSmall"]
+        ))
+        for item in damage_results_for_pdf:
+            if item["detections"]:
+                summary = ", ".join(
+                    f"{finding['label']} ({finding['confidence']:.0%})"
+                    for finding in item["detections"]
+                )
+            else:
+                summary = "No damage detected above the confidence threshold"
+            story.append(Paragraph(
+                f"<b>{xml_escape(item['category'])} · {xml_escape(item['filename'])}:</b> {xml_escape(summary)}",
+                styles["VybeSmall"]
+            ))
     score_text = f"{condition_score}/100 ({condition_label})" if condition_score is not None else condition_label
     story.append(Spacer(1, 5))
     story.append(Paragraph(f"<b>Visible condition score:</b> {xml_escape(score_text)}", styles["VybeSmall"]))
